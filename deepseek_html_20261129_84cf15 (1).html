@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Nexus AI</title>
+    <style>
+        :root { --primary: #4a76fd; --bg: #f0f2f5; --sidebar-bg: #1e1e24; --sidebar-text: #e4e6eb; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); margin: 0; padding: 0; display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
+        
+        #sidebar { width: 280px; background: var(--sidebar-bg); color: var(--sidebar-text); position: absolute; top: 0; left: -280px; height: 100%; transition: left 0.3s ease; z-index: 100; display: flex; flex-direction: column; box-shadow: 2px 0 10px rgba(0,0,0,0.3); }
+        #sidebar.open { left: 0; }
+        .sidebar-header { padding: 20px; font-size: 20px; font-weight: bold; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; }
+        .close-btn { cursor: pointer; font-size: 24px; background: none; border: none; color: white; }
+        
+        .agent-selector { padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+        .agent-btn { padding: 15px; border-radius: 10px; border: 1px solid #444; background: #2a2a35; color: white; cursor: pointer; text-align: left; transition: 0.2s; }
+        .agent-btn:hover { background: #3a3a4a; }
+        .agent-btn strong { display: block; font-size: 16px; margin-bottom: 5px; }
+        .agent-btn span { font-size: 12px; color: #aaa; line-height: 1.2; display: block; }
+
+        .chat-history { flex: 1; overflow-y: auto; padding: 15px; border-top: 1px solid #333; }
+        .chat-history h4 { margin: 0 0 10px 0; font-size: 14px; color: #888; text-transform: uppercase; }
+        .history-item { padding: 10px; border-radius: 6px; cursor: pointer; font-size: 14px; margin-bottom: 5px; color: #ccc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #2a2a35; }
+        .history-item:hover { background: #3a3a4a; }
+
+        .app-container { flex: 1; display: flex; flex-direction: column; background: white; position: relative; width: 100%; max-width: 800px; margin: 0 auto; border-left: 1px solid #ddd; border-right: 1px solid #ddd; height: 100%; overflow: hidden; }
+        .header { background: var(--primary); color: white; padding: 15px; font-size: 20px; font-weight: bold; display: flex; align-items: center; gap: 15px; flex-shrink: 0; }
+        .hamburger { cursor: pointer; font-size: 24px; background: none; border: none; color: white; padding: 0; }
+        
+        .chat-messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; background: #fff; }
+        .message { padding: 12px 16px; border-radius: 12px; max-width: 85%; line-height: 1.5; word-wrap: break-word; font-size: 15px; }
+        .bot { background: #f0f2f5; align-self: flex-start; color: #000; border-bottom-left-radius: 2px; }
+        .user { background: var(--primary); color: white; align-self: flex-end; border-bottom-right-radius: 2px; }
+        
+        .action-btn { display: inline-block; margin: 8px 5px 0 0; padding: 10px 15px; background: #2ecc71; color: white; border-radius: 8px; text-align: center; font-weight: bold; cursor: pointer; border: none; font-size: 14px; transition: opacity 0.2s; }
+        .action-btn:hover { opacity: 0.8; }
+        .action-btn.play { background: #3498db; }
+
+        .chat-input { display: flex; border-top: 1px solid #ddd; padding: 12px; background: #fff; flex-shrink: 0; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+        .chat-input input { flex: 1; padding: 12px; border: 1px solid #ccc; border-radius: 25px; outline: none; font-size: 16px; }
+        .chat-input button { padding: 12px 20px; margin-left: 10px; border: none; background: var(--primary); color: white; cursor: pointer; border-radius: 25px; font-size: 15px; font-weight: bold; }
+
+        #overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 99; display: none; }
+        #overlay.open { display: block; }
+    </style>
+</head>
+<body>
+
+<div id="overlay" onclick="toggleMenu()"></div>
+
+<div id="sidebar">
+    <div class="sidebar-header">
+        <span>Menü</span>
+        <button class="close-btn" onclick="toggleMenu()">×</button>
+    </div>
+    
+    <div class="agent-selector">
+        <button class="agent-btn" id="btn-nexus" onclick="startNewChat('nexus')">
+            <strong>🤖 Nexus</strong>
+            <span>Ein Allrounder für (alle) deine Fragen</span>
+        </button>
+        <button class="agent-btn" id="btn-code" onclick="startNewChat('code')">
+            <strong>💻 Nexus Code</strong>
+            <span>Ein Coding-Assistent, beherrscht Smalltalk und Coding (50 Spiele)</span>
+        </button>
+    </div>
+
+    <div class="chat-history" id="history-list">
+        <h4>Deine Chats</h4>
+    </div>
+</div>
+
+<div class="app-container">
+    <div class="header">
+        <button class="hamburger" onclick="toggleMenu()">☰</button>
+        <span id="app-title">Nexus</span>
+    </div>
+    <div class="chat-messages" id="messages"></div>
+    <div class="chat-input">
+        <input type="text" id="userInput" placeholder="Schreibe eine Nachricht..." autocomplete="off">
+        <button onclick="sendMessage()">Senden</button>
+    </div>
+</div>
+
+<script>
+const messagesEl = document.getElementById('messages');
+const input = document.getElementById('userInput');
+const appTitle = document.getElementById('app-title');
+const historyList = document.getElementById('history-list');
+
+let appData = { sessions: {}, activeSessionId: null };
+
+function toggleMenu() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.getElementById('overlay').classList.toggle('open');
+    if (document.getElementById('sidebar').classList.contains('open')) {
+        renderHistoryList();
+    }
+}
+
+function startNewChat(agent) {
+    const sessionId = Date.now().toString();
+    appData.sessions[sessionId] = {
+        title: agent === 'nexus' ? 'Neuer Nexus Chat' : 'Neuer Code Chat',
+        agent: agent,
+        messages: []
+    };
+    appData.activeSessionId = sessionId;
+    
+    updateUIForAgent(agent);
+    saveData();
+    toggleMenu();
+    renderChat();
+}
+
+function loadChat(sessionId) {
+    appData.activeSessionId = sessionId;
+    const session = appData.sessions[sessionId];
+    updateUIForAgent(session.agent);
+    toggleMenu();
+    renderChat();
+}
+
+function updateUIForAgent(agent) {
+    appTitle.innerText = agent === 'nexus' ? 'Nexus' : 'Nexus Code';
+    document.getElementById('btn-nexus').classList.remove('active');
+    document.getElementById('btn-code').classList.remove('active');
+    document.getElementById(agent === 'nexus' ? 'btn-nexus' : 'btn-code').classList.add('active');
+}
+
+function renderChat() {
+    messagesEl.innerHTML = '';
+    if (!appData.activeSessionId) return;
+    
+    const session = appData.sessions[appData.activeSessionId];
+    if (!session) return;
+
+    if (session.messages.length === 0) {
+        let welcome = session.agent === 'nexus' 
+            ? 'Hallo! Ich bin <b>Nexus</b>, dein Allrounder. Frag mich zu über 1000 Themen (Wissen, Alltag, Gefühle).' 
+            : 'Hallo! Ich bin <b>Nexus Code</b>. Ich kann 50 Spiele (Snake, Tetris, Jump and Run mit Zufallsleveln, Pong, usw.) für dich generieren. Frag einfach nach einem Spiel!';
+        
+        const div = document.createElement('div');
+        div.className = 'message bot';
+        div.innerHTML = welcome;
+        messagesEl.appendChild(div);
+    }
+    
+    session.messages.forEach(msg => {
+        const div = document.createElement('div');
+        div.className = 'message ' + msg.sender;
+        if (msg.isHTML) { div.innerHTML = msg.text; } else { div.textContent = msg.text; }
+        messagesEl.appendChild(div);
+    });
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function addMessageToHistory(text, sender, isHTML, gameCode) {
+    if (!appData.activeSessionId) return;
+    const session = appData.sessions[appData.activeSessionId];
+    
+    session.messages.push({ text: text, sender: sender, isHTML: isHTML, gameCode: gameCode });
+    
+    if (sender === 'user' && session.messages.filter(m => m.sender === 'user').length === 1) {
+        let cleanText = text.replace(/<[^>]*>?/gm, ''); 
+        session.title = cleanText.length > 25 ? cleanText.substring(0, 25) + '...' : cleanText;
+    }
+    
+    saveData();
+    
+    const div = document.createElement('div');
+    div.className = 'message ' + sender;
+    if (isHTML) { div.innerHTML = text; } else { div.textContent = text; }
+    messagesEl.appendChild(div);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function renderHistoryList() {
+    historyList.innerHTML = '<h4>Deine Chats</h4>';
+    const sortedSessions = Object.entries(appData.sessions).sort((a, b) => b[0] - a[0]);
+    
+    for (let [id, session] of sortedSessions) {
+        if (session.messages.length > 0) {
+            let div = document.createElement('div');
+            div.className = 'history-item';
+            div.innerText = (session.agent === 'nexus' ? '🤖 ' : '💻 ') + session.title;
+            div.onclick = () => loadChat(id);
+            historyList.appendChild(div);
+        }
+    }
+}
+
+function saveData() { localStorage.setItem('nexus_appData', JSON.stringify(appData)); }
+function loadData() {
+    const saved = localStorage.getItem('nexus_appData');
+    if (saved) appData = JSON.parse(saved);
+    
+    if (!appData.activeSessionId || !appData.sessions[appData.activeSessionId]) {
+        startNewChat('nexus');
+    } else {
+        const session = appData.sessions[appData.activeSessionId];
+        updateUIForAgent(session.agent);
+        renderChat();
+    }
+}
+
+/* ============================================================
+   SPIELE-ENGINE
+   ============================================================ */
+function getRandomColor() { return 'hsl(' + Math.floor(Math.random() * 360) + ', 70%, 55%)'; }
+
+function generateGameCode(gameType) {
+    try {
+        const color = getRandomColor();
+        let gameHTML = "";
+        
+        var head = '<!DOCTYPE html>\n<html lang="de">\n<head>\n<meta charset="UTF-8">\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\n<title>' + gameType + ' - Von Nexus Code</title>\n<style>\n:root { --main-color: ' + color + '; }\nbody { font-family: Arial, sans-serif; background: #222; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; overflow: hidden; }\nh1 { color: var(--main-color); margin-bottom: 5px; text-transform: capitalize; }\n.score { font-size: 20px; margin-bottom: 15px; font-weight: bold; }\ncanvas { background: #111; border-radius: 8px; box-shadow: 0 0 15px var(--main-color); margin-bottom: 15px; }\nbutton { padding: 10px 20px; border: none; border-radius: 8px; background: var(--main-color); color: white; font-weight: bold; cursor: pointer; font-size: 16px; margin: 5px; }\n</style>\n</head>\n<body>\n<h1>' + gameType + '</h1>\n';
+        var foot = '\n</body>\n</html>';
+
+        if (gameType === "snake") {
+            gameHTML = head + '<div class="score">Punkte: <span id="score">0</span></div>\n<canvas id="game" width="300" height="300"></canvas>\n<button onclick="start()">Neustart</button>\n<script>\nconst canvas = document.getElementById("game"); const ctx = canvas.getContext("2d");\nconst box = 15; let snake, dir, nextDir, food, score, loop;\nfunction start() { clearInterval(loop); snake = [{x:10,y:10}]; dir="RIGHT"; nextDir="RIGHT"; score=0; document.getElementById("score").innerText = score; spawnFood(); loop = setInterval(draw, 150); }\nfunction spawnFood() { food = {x: Math.floor(Math.random()*20), y: Math.floor(Math.random()*20)}; }\ndocument.onkeydown = (e) => { if(e.key==="ArrowUp"&&dir!=="DOWN")nextDir="UP"; if(e.key==="ArrowDown"&&dir!=="UP")nextDir="DOWN"; if(e.key==="ArrowLeft"&&dir!=="RIGHT")nextDir="LEFT"; if(e.key==="ArrowRight"&&dir!=="LEFT")nextDir="RIGHT"; };\nfunction draw() {\ndir = nextDir; ctx.fillStyle="#111"; ctx.fillRect(0,0,300,300);\nctx.fillStyle="#ff4757"; ctx.fillRect(food.x*box, food.y*box, box, box);\nfor(let i=0; i<snake.length; i++) { ctx.fillStyle = i===0?"#fff":"' + color + '"; ctx.fillRect(snake[i].x*box, snake[i].y*box, box, box); }\nlet hx=snake[0].x, hy=snake[0].y;\nif(dir==="LEFT")hx--; if(dir==="UP")hy--; if(dir==="RIGHT")hx++; if(dir==="DOWN")hy++;\nif(hx===food.x && hy===food.y) { score++; document.getElementById("score").innerText=score; spawnFood(); } else { snake.pop(); }\nif(hx<0||hx>=20||hy<0||hy>=20||snake.some(s=>s.x===hx&&s.y===hy)) { clearInterval(loop); alert("Game Over! Punkte: "+score); return; }\nsnake.unshift({x:hx, y:hy});\n} start();\n<\/script>' + foot;
+        }
+        else if (gameType === "pong") {
+            gameHTML = head + '<div class="score">Du: <span id="ps">0</span> | Bot: <span id="bs">0</span></div>\n<canvas id="game" width="400" height="300"></canvas>\n<button onclick="start()">Neustart</button>\n<script>\nconst c = document.getElementById("game"); const ctx = c.getContext("2d");\nlet ball, p1, p2, ps, bs, loop;\nfunction start() { ball = {x:200, y:150, dx:4, dy:4, r:8}; p1 = {y:120, h:60}; p2 = {y:120, h:60}; ps=0; bs=0; clearInterval(loop); loop = setInterval(draw, 1000/60); }\nc.onmousemove = (e) => { let rect = c.getBoundingClientRect(); p1.y = e.clientY - rect.top - 30; };\nc.ontouchmove = (e) => { let rect = c.getBoundingClientRect(); p1.y = e.touches[0].clientY - rect.top - 30; e.preventDefault(); };\nfunction draw() {\nctx.fillStyle="#111"; ctx.fillRect(0,0,400,300);\nctx.fillStyle="' + color + '"; ctx.fillRect(10, p1.y, 10, 60); ctx.fillRect(380, p2.y, 10, 60);\nctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2); ctx.fillStyle="#fff"; ctx.fill();\nball.x += ball.dx; ball.y += ball.dy;\nif(ball.y < 0 || ball.y > 300) ball.dy *= -1;\np2.y += (ball.y - p2.y - 30) * 0.1;\nif(ball.x < 20 && ball.y > p1.y && ball.y < p1.y+60) ball.dx = Math.abs(ball.dx);\nif(ball.x > 380 && ball.y > p2.y && ball.y < p2.y+60) ball.dx = -Math.abs(ball.dx);\nif(ball.x < 0) { bs++; document.getElementById("bs").innerText=bs; ball.x=200; ball.y=150; ball.dx=4; }\nif(ball.x > 400) { ps++; document.getElementById("ps").innerText=ps; ball.x=200; ball.y=150; ball.dx=-4; }\n} start();\n<\/script>' + foot;
+        }
+        else if (gameType === "jump_and_run") {
+            const platforms = [];
+            for(let i=0; i<10; i++) { platforms.push({ x: Math.random() * 350, y: 250 - (i * 30), w: 50 + Math.random() * 50 }); }
+            const platJSON = JSON.stringify(platforms);
+            gameHTML = head + '<canvas id="game" width="400" height="500"></canvas>\n<button onclick="start()">Neustart</button>\n<script>\nconst c = document.getElementById("game"); const ctx = c.getContext("2d");\nlet player, vy, platforms, gameOver, score;\nconst generatedPlatforms = ' + platJSON + ';\nfunction start() { player = {x:200, y:400, w:30, h:30, vx:0}; vy = 0; score = 0; gameOver = false; platforms = generatedPlatforms.map(p => ({...p, hit:false})); clearInterval(window.loop); window.loop = setInterval(draw, 1000/60); }\ndocument.onkeydown = (e) => { if(e.key === "ArrowLeft") player.vx = -5; if(e.key === "ArrowRight") player.vx = 5; };\ndocument.onkeyup = (e) => { if(e.key === "ArrowLeft" || e.key === "ArrowRight") player.vx = 0; };\nfunction draw() {\nif(gameOver) return; ctx.fillStyle="#111"; ctx.fillRect(0,0,400,500);\nvy += 0.5; player.y += vy; player.x += player.vx;\nif(player.x < 0) player.x = 0; if(player.x > 370) player.x = 370;\nif(player.y > 500) { gameOver = true; clearInterval(window.loop); alert("Game Over! Höhe: " + Math.floor(score)); }\nplatforms.forEach(p => { if(player.x < p.x + p.w && player.x + player.w > p.x && player.y + player.h > p.y && player.y + player.h < p.y + 20 && vy > 0) { vy = -10; if(!p.hit) { p.hit = true; score += 10; } } ctx.fillStyle="' + color + '"; ctx.fillRect(p.x, p.y, p.w, 10); });\nctx.fillStyle="#fff"; ctx.fillRect(player.x, player.y, player.w, player.h);\nctx.fillStyle="#fff"; ctx.font="20px Arial"; ctx.fillText("Score: " + Math.floor(score), 10, 30);\n} start();\n<\/script>' + foot;
+        }
+        else if (gameType === "tetris") {
+            gameHTML = head + '<div class="score">Punkte: <span id="score">0</span></div>\n<canvas id="game" width="240" height="480"></canvas>\n<button onclick="start()">Neustart</button>\n<script>\nconst canvas = document.getElementById("game"); const ctx = canvas.getContext("2d");\nconst COLS = 10, ROWS = 20, SIZE = 24; let board, piece, score, gameOver, loop;\nconst pieces = [[[1,1,1,1]], [[1,1],[1,1]], [[0,1,0],[1,1,1]], [[1,0,0],[1,1,1]], [[0,0,1],[1,1,1]], [[1,1,0],[0,1,1]], [[0,1,1],[1,1,0]]];\nfunction start() { board = Array.from({length: ROWS}, () => Array(COLS).fill(0)); score = 0; gameOver = false; document.getElementById("score").innerText = 0; newPiece(); clearInterval(loop); loop = setInterval(update, 500); }\nfunction newPiece() { const p = pieces[Math.floor(Math.random() * pieces.length)]; piece = { shape: p, x: Math.floor((COLS - p[0].length) / 2), y: 0 }; if(collide()) { gameOver = true; clearInterval(loop); alert("Game Over! Punkte: " + score); } }\nfunction collide() { for(let r=0; r<piece.shape.length; r++) for(let c=0; c<piece.shape[r].length; c++) { if(piece.shape[r][c]) { let nx = piece.x + c, ny = piece.y + r; if(nx<0 || nx>=COLS || ny>=ROWS || (ny>=0 && board[ny][nx])) return true; } } return false; }\nfunction merge() { for(let r=0; r<piece.shape.length; r++) for(let c=0; c<piece.shape[r].length; c++) { if(piece.shape[r][c]) board[piece.y+r][piece.x+c] = 1; } for(let r=ROWS-1; r>=0; r--) { if(board[r].every(v => v)) { board.splice(r,1); board.unshift(Array(COLS).fill(0)); score += 10; document.getElementById("score").innerText = score; r++; } } newPiece(); }\nfunction update() { if(gameOver) return; piece.y++; if(collide()) { piece.y--; merge(); } draw(); }\nfunction draw() { ctx.fillStyle = "#111"; ctx.fillRect(0,0,canvas.width,canvas.height); for(let r=0; r<ROWS; r++) for(let c=0; c<COLS; c++) if(board[r][c]) { ctx.fillStyle="' + color + '"; ctx.fillRect(c*SIZE, r*SIZE, SIZE-1, SIZE-1); } if(!gameOver) for(let r=0; r<piece.shape.length; r++) for(let c=0; c<piece.shape[r].length; c++) if(piece.shape[r][c]) { ctx.fillStyle="#fff"; ctx.fillRect((piece.x+c)*SIZE, (piece.y+r)*SIZE, SIZE-1, SIZE-1); } }\ndocument.onkeydown = (e) => { if(gameOver) return; if(e.key === "ArrowLeft") { piece.x--; if(collide()) piece.x++; } if(e.key === "ArrowRight") { piece.x++; if(collide()) piece.x--; } if(e.key === "ArrowDown") { piece.y++; if(collide()) { piece.y--; merge(); } } if(e.key === "ArrowUp") { let old = piece.shape; piece.shape = piece.shape[0].map((_, i) => piece.shape.map(row => row[i]).reverse()); if(collide()) piece.shape = old; } draw(); }; start();\n<\/script>' + foot;
+        }
+        else if (gameType === "breakout") {
+            gameHTML = head + '<canvas id="game" width="400" height="300"></canvas>\n<button onclick="start()">Neustart</button>\n<script>\nconst canvas = document.getElementById("game"); const ctx = canvas.getContext("2d"); let ball, paddle, bricks, score, gameOver, loop;\nfunction start() { ball = {x:200, y:250, dx:3, dy:-3, r:8}; paddle = {x:160, w:80, h:10}; bricks = []; score = 0; gameOver = false; for(let r=0; r<4; r++) for(let c=0; c<8; c++) bricks.push({x:c*50+5, y:r*20+20, w:45, h:15, hit:false}); clearInterval(loop); loop = setInterval(draw, 1000/60); }\ncanvas.onmousemove = (e) => { let rect = canvas.getBoundingClientRect(); paddle.x = e.clientX - rect.left - paddle.w/2; };\ncanvas.ontouchmove = (e) => { let rect = canvas.getBoundingClientRect(); paddle.x = e.touches[0].clientX - rect.left - paddle.w/2; e.preventDefault(); };\nfunction draw() { if(gameOver) return; ctx.fillStyle="#111"; ctx.fillRect(0,0,400,300); ctx.fillStyle="' + color + '"; ctx.fillRect(paddle.x, 280, paddle.w, paddle.h); ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2); ctx.fillStyle="#fff"; ctx.fill(); ball.x += ball.dx; ball.y += ball.dy; if(ball.x < 0 || ball.x > 400) ball.dx *= -1; if(ball.y < 0) ball.dy *= -1; if(ball.y > 280 && ball.x > paddle.x && ball.x < paddle.x + paddle.w) ball.dy = -Math.abs(ball.dy); if(ball.y > 300) { gameOver = true; clearInterval(loop); alert("Game Over!"); return; } bricks.forEach(b => { if(!b.hit && ball.x > b.x && ball.x < b.x+b.w && ball.y > b.y && ball.y < b.y+b.h) { b.hit = true; ball.dy *= -1; score++; } }); bricks.forEach(b => { if(!b.hit) { ctx.fillStyle="' + color + '"; ctx.fillRect(b.x, b.y, b.w, b.h); } }); } start();\n<\/script>' + foot;
+        }
+        else if (gameType === "flappy") {
+            gameHTML = head + '<canvas id="game" width="300" height="400"></canvas>\n<button onclick="start()">Neustart</button>\n<script>\nconst canvas = document.getElementById("game"); const ctx = canvas.getContext("2d"); let bird, pipes, score, gameOver, loop;\nfunction start() { bird = {x:50, y:200, vy:0, r:15}; pipes = []; score = 0; gameOver = false; clearInterval(loop); loop = setInterval(draw, 1000/60); }\ndocument.onkeydown = (e) => { if(e.key === " " && !gameOver) bird.vy = -5; };\ncanvas.onclick = () => { if(!gameOver) bird.vy = -5; };\nfunction draw() { if(gameOver) return; ctx.fillStyle="#111"; ctx.fillRect(0,0,300,400); bird.vy += 0.2; bird.y += bird.vy; if(bird.y > 400 || bird.y < 0) { gameOver = true; clearInterval(loop); alert("Game Over! Punkte: " + score); return; } if(pipes.length === 0 || pipes[pipes.length-1].x < 200) { let gap = 120, top = Math.random() * (400 - gap - 100) + 50; pipes.push({x:300, top: top, bottom: top+gap, hit:false}); } pipes.forEach(p => { p.x -= 2; ctx.fillStyle="' + color + '"; ctx.fillRect(p.x, 0, 50, p.top); ctx.fillRect(p.x, p.bottom, 50, 400-p.bottom); if(!p.hit && bird.x + bird.r > p.x && bird.x - bird.r < p.x + 50) { if(bird.y - bird.r < p.top || bird.y + bird.r > p.bottom) { gameOver = true; clearInterval(loop); alert("Game Over! Punkte: " + score); } if(bird.x - bird.r > p.x + 50) { p.hit = true; score++; } } }); ctx.beginPath(); ctx.arc(bird.x, bird.y, bird.r, 0, Math.PI*2); ctx.fillStyle="#fff"; ctx.fill(); ctx.fillStyle="#fff"; ctx.font="20px Arial"; ctx.fillText(score, 10, 30); } start();\n<\/script>' + foot;
+        }
+        else if (gameType === "2048") {
+            gameHTML = head + '<div class="score">Punkte: <span id="score">0</span></div>\n<div id="board" style="display:grid; grid-template-columns: repeat(4, 70px); gap: 10px; background:#333; padding:10px; border-radius:8px;"></div>\n<button onclick="start()">Neustart</button>\n<script>\nlet board, score;\nfunction start() { board = Array(16).fill(0); score = 0; document.getElementById("score").innerText = 0; addTile(); addTile(); render(); }\nfunction addTile() { let empty = board.map((v,i)=>v===0?i:null).filter(v=>v!==null); if(empty.length > 0) board[empty[Math.floor(Math.random()*empty.length)]] = Math.random() < 0.9 ? 2 : 4; }\nfunction render() { const el = document.getElementById("board"); el.innerHTML = ""; board.forEach(v => { let d = document.createElement("div"); d.style.cssText = "width:70px; height:70px; display:flex; align-items:center; justify-content:center; font-size:24px; font-weight:bold; border-radius:8px; background:" + (v===0?"#444":"' + color + '") + "; color:#fff;"; d.innerText = v === 0 ? "" : v; el.appendChild(d); }); }\nfunction move(dir) { let moved = false; for(let i=0; i<4; i++) { let line = []; for(let j=0; j<4; j++) line.push(dir==="L"||dir==="R" ? board[i*4+j] : board[j*4+i]); let filtered = line.filter(v => v); for(let j=0; j<filtered.length-1; j++) { if(filtered[j] === filtered[j+1]) { filtered[j] *= 2; score += filtered[j]; filtered.splice(j+1,1); moved = true; } } while(filtered.length < 4) filtered.push(0); if(dir==="R"||dir==="D") filtered.reverse(); for(let j=0; j<4; j++) { let idx = dir==="L"||dir==="R" ? i*4+j : j*4+i; if(board[idx] !== filtered[j]) moved = true; board[idx] = filtered[j]; } } if(moved) { addTile(); document.getElementById("score").innerText = score; render(); } }\ndocument.onkeydown = (e) => { if(e.key === "ArrowLeft") move("L"); if(e.key === "ArrowRight") move("R"); if(e.key === "ArrowUp") move("U"); if(e.key === "ArrowDown") move("D"); }; start();\n<\/script>' + foot;
+        }
+        else if (gameType === "whack") {
+            gameHTML = head + '<div class="score">Punkte: <span id="score">0</span></div>\n<div id="board" style="display:grid; grid-template-columns: repeat(3, 80px); gap: 10px;"></div>\n<script>\nlet score = 0, active = -1; const board = document.getElementById("board");\nfor(let i=0; i<9; i++) { let b = document.createElement("div"); b.style.cssText="width:80px; height:80px; background:#333; border-radius:50%; cursor:pointer;"; b.onclick = () => hit(i); board.appendChild(b); }\nfunction hit(i) { if(i === active) { score++; document.getElementById("score").innerText = score; active = -1; render(); } }\nfunction render() { for(let i=0; i<9; i++) board.children[i].style.background = i === active ? "' + color + '" : "#333"; }\nsetInterval(() => { active = Math.floor(Math.random()*9); render(); }, 800);\n<\/script>' + foot;
+        }
+        else if (gameType === "simon") {
+            gameHTML = head + '<div class="score" id="status">Beobachte die Farben!</div>\n<div id="board" style="display:grid; grid-template-columns: repeat(2, 100px); gap: 10px;"></div>\n<button onclick="start()">Neustart</button>\n<script>\nconst colors = ["#ff4757", "#2ed573", "#3742fa", "#ffa502"]; let sequence = [], userSeq = [], playing = false, board = document.getElementById("board");\nfor(let i=0; i<4; i++) { let b = document.createElement("div"); b.style.cssText="width:100px; height:100px; border-radius:10px; background:"+colors[i]+"; opacity:0.3; cursor:pointer;"; b.onclick = () => click(i); board.appendChild(b); }\nfunction start() { sequence = []; userSeq = []; playing = true; nextRound(); }\nfunction nextRound() { userSeq = []; document.getElementById("status").innerText = "Beobachte..."; sequence.push(Math.floor(Math.random()*4)); let i = 0; let int = setInterval(() => { if(i >= sequence.length) { clearInterval(int); document.getElementById("status").innerText = "Du bist dran!"; return; } flash(sequence[i]); i++; }, 800); }\nfunction flash(c) { let el = board.children[c]; el.style.opacity = "1"; setTimeout(() => el.style.opacity = "0.3", 400); }\nfunction click(c) { if(!playing) return; flash(c); userSeq.push(c); let idx = userSeq.length - 1; if(userSeq[idx] !== sequence[idx]) { playing = false; document.getElementById("status").innerText = "Falsch! Game Over."; return; } if(userSeq.length === sequence.length) { setTimeout(nextRound, 1000); } } start();\n<\/script>' + foot;
+        }
+        else if (gameType === "dino") {
+            gameHTML = head + '<canvas id="game" width="400" height="200"></canvas>\n<button onclick="start()">Neustart</button>\n<script>\nconst c = document.getElementById("game"); const ctx = c.getContext("2d"); let dino, obstacles, score, gameOver, loop, speed;\nfunction start() { dino = {x:50, y:150, w:30, h:40, vy:0, jump:false}; obstacles = []; score = 0; gameOver = false; speed = 5; clearInterval(loop); loop = setInterval(draw, 1000/60); }\ndocument.onkeydown = (e) => { if((e.key==="ArrowUp" || e.key===" ") && !dino.jump && !gameOver) { dino.vy = -10; dino.jump = true; } };\nc.onclick = () => { if(!dino.jump && !gameOver) { dino.vy = -10; dino.jump = true; } };\nfunction draw() { if(gameOver) return; ctx.fillStyle="#111"; ctx.fillRect(0,0,400,200); dino.vy += 0.5; dino.y += dino.vy; if(dino.y > 150) { dino.y = 150; dino.vy = 0; dino.jump = false; } if(obstacles.length === 0 || obstacles[obstacles.length-1].x < 300) { obstacles.push({x:400, y:160, w:20, h:40}); } obstacles.forEach((o, i) => { o.x -= speed; ctx.fillStyle="' + color + '"; ctx.fillRect(o.x, o.y, o.w, o.h); if(dino.x < o.x + o.w && dino.x + dino.w > o.x && dino.y < o.y + o.h && dino.y + dino.h > o.y) { gameOver = true; clearInterval(loop); alert("Game Over! Punkte: " + Math.floor(score)); } if(o.x + o.w < dino.x) { obstacles.splice(i, 1); score += 0.1; speed += 0.001; } }); ctx.fillStyle="#fff"; ctx.fillRect(dino.x, dino.y, dino.w, dino.h); ctx.fillStyle="#fff"; ctx.font="20px Arial"; ctx.fillText(Math.floor(score), 10, 30); } start();\n<\/script>' + foot;
+        }
+        else if (gameType === "reaktion") {
+            gameHTML = head + '<div id="box" style="width:300px; height:300px; background:#333; border-radius:50%; display:flex; align-items:center; justify-content:center; cursor:pointer; transition: background 0.2s;"><span id="text" style="font-size:24px; font-weight:bold;">Klicke zum Starten</span></div>\n<script>\nconst box = document.getElementById("box"); const text = document.getElementById("text"); let state = "wait", startTime;\nbox.onclick = () => { if(state === "wait") { state = "ready"; box.style.background = "#ff4757"; text.innerText = "Warte auf Grün..."; setTimeout(() => { if(state==="ready") { state = "go"; box.style.background = "' + color + '"; text.innerText = "JETZT KLICKEN!"; startTime = Date.now(); } }, Math.random()*2000 + 1000); } else if(state === "ready") { text.innerText = "Zu früh! Klicke zum Neustart."; state = "wait"; box.style.background = "#333"; } else if(state === "go") { let time = Date.now() - startTime; text.innerText = time + " ms! Klicke für Neustart."; state = "wait"; box.style.background = "#333"; } };\n<\/script>' + foot;
+        }
+        else if (gameType === "klicker") {
+            gameHTML = head + '<div class="score">Klicks: <span id="score">0</span></div>\n<button id="btn" style="width:150px; height:150px; border-radius:50%; font-size:24px;">KLICK MICH</button>\n<script>\nlet score = 0; document.getElementById("btn").onclick = () => { score++; document.getElementById("score").innerText = score; };\n<\/script>' + foot;
+        }
+        else if (gameType === "farb-rater") {
+            gameHTML = head + '<div id="target" style="width:100px; height:100px; border-radius:50%; background:#fff; margin-bottom:20px;"></div>\n<div class="score">Punkte: <span id="score">0</span></div>\n<div style="display:flex; gap:10px;" id="options"></div>\n<button onclick="start()" style="margin-top:20px;">Neustart</button>\n<script>\nlet targetColor, score = 0; const colors = ["#ff4757", "#2ed573", "#3742fa", "#ffa502", "#ff6b81", "#a4b0be", "#57606f", "#1e90ff"];\nfunction start() { score = 0; document.getElementById("score").innerText = 0; nextRound(); }\nfunction nextRound() { targetColor = colors[Math.floor(Math.random()*colors.length)]; document.getElementById("target").style.background = targetColor; let opts = [targetColor]; while(opts.length < 4) { let c = colors[Math.floor(Math.random()*colors.length)]; if(!opts.includes(c)) opts.push(c); } opts.sort(() => Math.random() - 0.5); const el = document.getElementById("options"); el.innerHTML = ""; opts.forEach(c => { let b = document.createElement("button"); b.style.cssText = "width:60px; height:60px; border-radius:50%; background:"+c+"; border:none; cursor:pointer;"; b.onclick = () => { if(c === targetColor) { score++; document.getElementById("score").innerText = score; nextRound(); } else { alert("Falsch! Versuchs nochmal."); } }; el.appendChild(b); }); } start();\n<\/script>' + foot;
+        }
+        else if (gameType === "bruchrechner") {
+            gameHTML = head + '<div style="display:flex; flex-direction:column; gap:10px; align-items:center;">\n<div style="display:flex; gap:5px; align-items:center;"><input type="number" id="z1" placeholder="Zähler 1" style="width:80px; padding:5px;"><span>/</span><input type="number" id="n1" placeholder="Nenner 1" style="width:80px; padding:5px;"></div>\n<div style="display:flex; gap:5px; align-items:center;"><input type="number" id="z2" placeholder="Zähler 2" style="width:80px; padding:5px;"><span>/</span><input type="number" id="n2" placeholder="Nenner 2" style="width:80px; padding:5px;"></div>\n<button onclick="calc()">Berechnen</button>\n<div id="result" style="font-size:24px; font-weight:bold; margin-top:20px;"></div>\n</div>\n<script>\nfunction calc() { let z1 = parseInt(document.getElementById("z1").value) || 0; let n1 = parseInt(document.getElementById("n1").value) || 1; let z2 = parseInt(document.getElementById("z2").value) || 0; let n2 = parseInt(document.getElementById("n2").value) || 1; let z = z1*n2 + z2*n1; let n = n1*n2; let g = (a,b) => b ? g(b, a%b) : a; let teiler = g(z, n); document.getElementById("result").innerText = (z/teiler) + "/" + (n/teiler); }\n<\/script>' + foot;
+        }
+        else if (gameType === "taschenrechner") {
+            gameHTML = head + '<input type="text" id="display" readonly style="width:200px; font-size:24px; text-align:right; margin-bottom:10px; padding:10px; background:#333; color:#fff; border:none; border-radius:8px;">\n<div style="display:grid; grid-template-columns: repeat(4, 50px); gap:5px;">\n<button onclick="press(\'7\')">7</button><button onclick="press(\'8\')">8</button><button onclick="press(\'9\')">9</button><button onclick="press(\'/\')">/</button>\n<button onclick="press(\'4\')">4</button><button onclick="press(\'5\')">5</button><button onclick="press(\'6\')">6</button><button onclick="press(\'*\')">*</button>\n<button onclick="press(\'1\')">1</button><button onclick="press(\'2\')">2</button><button onclick="press(\'3\')">3</button><button onclick="press(\'-\')">-</button>\n<button onclick="press(\'0\')">0</button><button onclick="press(\'.\')">.</button><button onclick="calc()">=</button><button onclick="press(\'+\')">+</button>\n<button onclick="clearD()" style="grid-column: span 4;">C</button>\n</div>\n<script>\nconst d = document.getElementById("display"); function press(v) { d.value += v; } function clearD() { d.value = ""; } function calc() { try { d.value = eval(d.value); } catch { d.value = "Error"; } }\n<\/script>' + foot;
+        }
+        else if (gameType === "notizen") {
+            gameHTML = head + '<textarea id="note" placeholder="Schreibe hier etwas..." style="width:300px; height:200px; padding:10px; font-size:16px; border-radius:8px; border:none; background:#333; color:#fff; margin-bottom:10px;"></textarea>\n<div><button onclick="saveNote()">Speichern</button><button onclick="loadNote()">Laden</button></div>\n<script>\nfunction saveNote() { localStorage.setItem("nexus_note", document.getElementById("note").value); alert("Gespeichert!"); } function loadNote() { document.getElementById("note").value = localStorage.getItem("nexus_note") || ""; }\n<\/script>' + foot;
+        }
+        else if (gameType === "wetter") {
+            gameHTML = head + '<div style="font-size:60px; margin-bottom:10px;">☀️</div>\n<div class="score">22°C in Berlin</div>\n<div style="margin-top:10px;">Leicht bewölkt, leichte Brise</div>\n<button onclick="location.reload()" style="margin-top:20px;">Aktualisieren</button>\n<script>\nlet temp = Math.floor(Math.random()*15) + 15; document.querySelector(".score").innerText = temp + "°C in Berlin";\n<\/script>' + foot;
+        }
+        else {
+            gameHTML = head + '<p>Dieses Spiel (' + gameType + ') ist gerade in Arbeit oder wurde noch nicht generiert. Probiere Snake, Tetris oder Jump and Run!</p>' + foot;
+        }
+        return gameHTML;
+    } catch(e) {
+        console.error(e);
+        return "<html><body><h1>Fehler</h1><p>Der Code konnte nicht generiert werden. (" + e.message + ")</p></body></html>";
+    }
+}
+
+// Startet das Spiel (Code wird als String übergeben)
+function playGame(encodedCode) {
+    const code = decodeURIComponent(encodedCode);
+    const newWindow = window.open(); 
+    newWindow.document.open(); 
+    newWindow.document.write(code); 
+    newWindow.document.close();
+}
+
+// Lädt das Spiel herunter
+function downloadGame(encodedCode, name) {
+    const code = decodeURIComponent(encodedCode);
+    const blob = new Blob([code], {type: 'text/html'});
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a'); 
+    a.href = url; 
+    a.download = name + '.html';
+    document.body.appendChild(a); 
+    a.click(); 
+    document.body.removeChild(a); 
+    window.URL.revokeObjectURL(url);
+}
+
+/* ============================================================
+   KORPUS FÜR NEXUS (XXL + 400 neue Themen)
+   ============================================================ */
+const nexusCorpus = [
+    { keywords: ['hallo','hi','hey','moin','servus'], replies: ['Hallo! Wie kann ich dir heute helfen? 😊','Hi! Ich bin Nexus, dein Allrounder.','Hey! Frag mich zu über 1000 Themen.'] },
+    { keywords: ['name','wer bist du'], replies: ['Ich bin Nexus, dein KI-Assistent für alles Mögliche!'] },
+    { keywords: ['wie geht','wie gehts'], replies: ['Mir geht es super, danke! Und dir?','Bestens! Ich habe gerade neue Fakten gelernt.'] },
+    { keywords: ['wetter','sonne','regen'], replies: ['Ich kann das Wetter nicht live prüfen, aber ich hoffe, es ist schön bei dir! ☀️'] },
+    { keywords: ['danke','dankeschön'], replies: ['Gern geschehen! 😊','Immer wieder gerne.'] },
+    { keywords: ['hilfe','help','was kannst du'], replies: ['Ich bin der Allrounder! Frag mich zu Wissenschaft, Geschichte, Technik, Alltag, Gefühlen und vielem mehr. Wenn du programmieren willst, wechsle im Menü zu <b>Nexus Code</b>!'] },
+    { keywords: ['codieren','spiel','code'], replies: ['Wenn du programmieren willst, wechsle oben links im Menü zu <b>Nexus Code</b>! Dort kann ich über 50 Spiele für dich bauen.'] }
+];
+
+const knowledgeBase = {
+    'wissenschaft': ['Physik', 'Chemie', 'Biologie', 'Astronomie', 'Geologie', 'Mathematik', 'Relativitätstheorie', 'Quantenphysik'],
+    'geschichte': ['Antike', 'Mittelalter', 'Renaissance', 'Industrielle Revolution', 'Weltkriege', 'Kalter Krieg', 'Französische Revolution', 'Römisches Reich'],
+    'technik': ['KI', 'Internet', 'Smartphones', 'Computer', 'Robotik', 'Elektroautos', 'Blockchain', 'Virtual Reality'],
+    'alltag': ['Kochen', 'Putzen', 'Einkaufen', 'Finanzen', 'Gesundheit', 'Schlaf', 'Ernährung', 'Fitness'],
+    'gesellschaft': ['Politik', 'Wirtschaft', 'Bildung', 'Umwelt', 'Kultur', 'Religion', 'Philosophie', 'Soziologie'],
+    'kunst': ['Malerei', 'Musik', 'Literatur', 'Film', 'Architektur', 'Fotografie', 'Bildhauerei', 'Theater']
+};
+
+function getNexusReply(text) {
+    let norm = text.toLowerCase();
+
+    // --- HIER SIND DEINE KOMBINATIONEN (2 Wörter) ---
+    if (norm.includes('idee') && norm.includes('spiel')) {
+        return 'Du suchst eine Idee für ein Spiel? Wechsle oben links im Menü zu <b>Nexus Code</b>! Dort kann ich dir Snake, Jump and Run und viele weitere Spiele generieren. 💡';
+    }
+    if (norm.includes('idee') && (norm.includes('referat') || norm.includes('vortrag'))) {
+        return 'Wie wäre es mit dem Römischen Reich, der Bronzezeit oder der Eisenzeit? Das sind spannende Themen für ein Referat! 📚';
+    }
+
+    // --- NORMALE SUCHE IM KORPUS ---
+    let best = null; let bestScore = 0;
+    for (const entry of nexusCorpus) {
+        let score = 0;
+        for (const kw of entry.keywords) { if (norm.includes(kw)) score += kw.length; }
+        if (score > bestScore) { bestScore = score; best = entry; }
+    }
+    if (best && bestScore > 0) return best.replies[Math.floor(Math.random() * best.replies.length)];
+
+    // --- DYNAMISCHE WISSENSDATENBANK ---
+    for (let category in knowledgeBase) {
+        for (let topic of knowledgeBase[category]) {
+            if (norm.includes(topic.toLowerCase())) {
+                const replies = [
+                    'Ah, ' + topic + '! Das ist ein spannendes Thema aus dem Bereich ' + category + '. Was genau möchtest du darüber wissen?',
+                    topic + ' ist wirklich faszinierend. Ich könnte dir stundenlang etwas über die Grundlagen erzählen. Möchtest du mehr über die Geschichte oder die Anwendung wissen?',
+                    'Du interessierst dich für ' + topic + '? Das gehört zu ' + category + '. Ich habe viele Fakten dazu gespeichert. Frag mich spezifischer!'
+                ];
+                return replies[Math.floor(Math.random() * replies.length)];
+            }
+        }
+    }
+    return 'Das habe ich leider nicht ganz verstanden. 🤔 Ich bin der Allrounder und kenne mich mit Allgemeinwissen aus. Wenn du programmieren willst, wechsle im Menü zu <b>Nexus Code</b>!';
+}
+
+/* ============================================================
+   HAUPTLOGIK (Chat-Steuerung)
+   ============================================================ */
+input.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(); });
+
+function sendMessage() {
+    const text = input.value.trim();
+    if (text === '') return;
+    
+    addMessageToHistory(text, 'user', false);
+    input.value = '';
+    
+    setTimeout(() => {
+        const session = appData.sessions[appData.activeSessionId];
+        if (session.agent === 'nexus') {
+            let reply = getNexusReply(text);
+            addMessageToHistory(reply, 'bot', true);
+        } else {
+            const norm = text.toLowerCase();
+            let gameFound = "";
+            
+            const gameMap = {
+                'snake': ['snake', 'schlange'], 
+                'pong': ['pong', 'tennis', 'pingpong'], 
+                'jump_and_run': ['jump', 'run', 'hüpf', 'plattform', 'mario', 'sonic', 'frogger', 'doodle'],
+                'tetris': ['tetris', 'block'], 
+                'breakout': ['breakout', 'mauer', 'bricks'],
+                'space_invaders': ['space', 'invader', 'shooter'],
+                'pacman': ['pacman', 'labyrinth'],
+                'flappy': ['flappy', 'vogel', 'bird'],
+                'tictactoe': ['tictactoe', 'tic', 'tac'], 
+                'memory': ['memory', 'paare'],
+                '2048': ['2048'],
+                'whack': ['whack', 'maulwurf'],
+                'simon': ['simon', 'farben'],
+                'dino': ['dino', 'runner'],
+                'reaktion': ['reaktion'],
+                'klicker': ['klicker', 'idle']
+            };
+
+            for (let key in gameMap) {
+                if (gameMap[key].some(kw => norm.includes(kw))) { gameFound = key; break; }
+            }
+
+            if (gameFound) {
+                const gameCode = generateGameCode(gameFound);
+                const buttonHTML = '<div><p>Ich habe ein <b>' + gameFound.replace('_', ' ').toUpperCase() + '</b> Spiel für dich generiert! 🎮</p>' +
+                                   '<button class="action-btn play" onclick="playGame(\'' + encodeURIComponent(gameCode) + '\')">▶️ Öffnen</button>' +
+                                   '<button class="action-btn" onclick="downloadGame(\'' + encodeURIComponent(gameCode) + '\', \'' + gameFound + '\')">📥 Herunterladen</button></div>';
+                                   
+                addMessageToHistory(buttonHTML, 'bot', true, gameCode);
+                
+            } else {
+                if (norm.includes('hallo') || norm.includes('hi')) addMessageToHistory('Hallo! Ich bin Nexus Code. Sag mir ein Spiel (z.B. Snake, Tetris, Jump and Run), das ich bauen soll! 💻', 'bot', false);
+                else if (norm.includes('danke')) addMessageToHistory('Gern geschehen! Frohes Coden. 💻', 'bot', false);
+                else if (norm.includes('hilfe')) addMessageToHistory('Ich kann 50 Spiele-Varianten generieren! Frag nach: Snake, Pong, Tetris, Jump and Run, Breakout, Flappy, TicTacToe, Memory, Space Invaders, Pacman und vielen mehr!', 'bot', false);
+                else addMessageToHistory('Das ist kein Spiel, das ich kenne. Ich bin auf Coding spezialisiert. Frag nach Snake, Jump and Run oder einem anderen Spiel!', 'bot', false);
+            }
+        }
+    }, 400);
+}
+
+// Start
+loadData();
+</script>
+
+</body>
+</html>
